@@ -51,6 +51,8 @@ Status of the `main` branch. Changes prior to the next official version change w
 
 * Tools:
   - Fix: Tool `get_current_config` can now be called without an active project (#2332)
+  - `replace_content` and `replace_in_files`: `mode` now defaults to `"literal"` instead of being a
+    required parameter; omitting it was a frequent cause of failed calls
 
 * Language Servers:
   - Fix: `get_diagnostics_for_file` reports when no configured language server supports the requested file.
