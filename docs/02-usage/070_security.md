@@ -124,6 +124,9 @@ and ensure that only trusted machines can connect to these services.
 It is the responsibility of the user to restrict access appropriately, e.g. by placing the service behind a reverse
 proxy (adding authentication) or firewall.
 
+When several sessions [share a Serena instance](shared-mode) via the `--shared` option, no network port is opened for this purpose.
+The sessions connect via a Unix socket in the folder `shared` within Serena's home directory, which only its owner can access.
+
 ## Supply Chain Security
 
 Serena has two language backends with different security characteristics:

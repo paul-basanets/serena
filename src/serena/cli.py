@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import click
+from click.core import ParameterSource
 from sensai.util import logging
 from sensai.util.logging import FileLoggerContext, datetime_tag
 from sensai.util.string import dict_string
@@ -25,7 +26,7 @@ from tqdm import tqdm
 
 from serena import serena_version
 from serena.config.client_setup import client_setup_handlers
-from serena.config.context_mode import SerenaAgentContext, SerenaAgentMode
+from serena.config.context_mode import SerenaAgentContext, SerenaAgentMode, looks_like_yaml_path
 from serena.config.serena_config import (
     AgentInterface,
     ModeSelectionDefinition,
@@ -426,7 +427,18 @@ class TopLevelCommands(AutoRegisteringGroup):
         default=False,
         help="Auto-detect project from current working directory (nearest ancestor containing .serena/project.yml or .git). If none is found, no project is activated. Intended for CLI-based agents like Claude Code, Gemini and Codex.",
     )
+    @click.option(
+        "--shared",
+        is_flag=True,
+        default=False,
+        help="Share one Serena server between all sessions that use the same project and options. "
+        "It is started automatically and stops 10 minutes after the last session has ended. "
+        "If sharing is not possible, e.g. on Windows or in contexts that can switch projects, Serena runs as usual.",
+    )
+    @click.option("--shared-socket", type=str, default=None, hidden=True, help="Run the shared server on the given socket.")
+    @click.pass_context
     def start_mcp_server(
+        ctx: click.Context,
         project: str | None,
         project_file_arg: str | None,
         project_from_cwd: bool | None,
@@ -445,8 +457,15 @@ class TopLevelCommands(AutoRegisteringGroup):
         trace_lsp_communication: bool | None,
         tool_timeout: float | None,
         headless: bool,
+        shared: bool,
+        shared_socket: str | None,
     ) -> None:
         from serena.mcp import SerenaMCPFactory, uvicorn_ignore_logging_config_context
+        from serena.shared_mode.launcher import SharedModeLauncher
+        from serena.shared_mode.server import SharedServer
+
+        if shared and transport != "stdio":
+            raise click.UsageError("--shared can only be used with the stdio transport")
 
         # initialize logging, using INFO level initially (will later be adjusted by SerenaAgent according to the config)
         #   * memory log handler (for use by GUI/Dashboard)
@@ -486,11 +505,24 @@ class TopLevelCommands(AutoRegisteringGroup):
 
         project_file = project_file_arg or project
 
+        # use the shared server instead of a new one, if possible
+        if shared:
+            launcher = SharedModeLauncher(project_file, context, TopLevelCommands._get_explicit_server_options(ctx))
+            obstacle = launcher.get_obstacle()
+            if obstacle is None:
+                launcher.launch()
+            log.warning("Serena runs unshared: %s", obstacle)
+
         mode_selection_def: ModeSelectionDefinition | None = None
         if default_modes or added_modes:
             mode_selection_def = ModeSelectionDefinitionWithAddedModes(default_modes=default_modes or None, added_modes=added_modes or None)
 
-        factory = SerenaMCPFactory(transport=transport, context=context, project=project_file, memory_log_handler=memory_log_handler)
+        factory = SerenaMCPFactory(
+            transport="shared" if shared_socket is not None else transport,
+            context=context,
+            project=project_file,
+            memory_log_handler=memory_log_handler,
+        )
         server = factory.create_mcp_server(
             mode_selection_def=mode_selection_def,
             language_backend=LanguageBackendRegistry.get_instance().resolve(language_backend) if language_backend else None,
@@ -511,17 +543,51 @@ class TopLevelCommands(AutoRegisteringGroup):
             )
         log.info("Starting MCP server …")
         try:
-            if transport == "stdio":
+            if shared_socket is not None:
+                # the project of one session must not be changed by another one
+                if factory.agent is None or not factory.agent.is_confined_to_project():
+                    reason = "This server cannot be shared, because other projects can be accessed or the project is not active"
+                    log.error(reason)
+                    raise click.ClickException(reason)
+                with agent_shutdown_on_signal(factory):
+                    SharedServer(server, shared_socket).run()
+            elif transport == "stdio":
                 server.run(transport="stdio")
             else:
                 with agent_shutdown_on_signal(factory), uvicorn_ignore_logging_config_context():
                     server.run(transport=transport, host=host, port=port)
         finally:
             # For stdio, the server lifespan has already shut the agent down (this is a no-op then).
-            # For SSE/streamable-HTTP, the lifespan runs per connection and leaves the agent alone:
+            # For SSE/streamable-HTTP and the shared server, the lifespan runs per connection and leaves the agent alone:
             # a signal reaches `agent_shutdown_on_signal` above, and this covers the server loop
             # ending any other way (e.g. a failure to start).
             factory.shutdown_agent()
+
+    @staticmethod
+    def _get_explicit_server_options(ctx: click.Context) -> list[str]:
+        """
+        :param ctx: the context of the ``start-mcp-server`` command
+        :return: the options that were given on the command line, except for the ones concerning the project and the transport;
+            the paths of YAML files are absolute
+        """
+        excluded_names = {
+            "shared", "shared_socket", "project", "project_file_arg", "project_from_cwd", "transport", "host", "port",
+        }  # fmt: skip
+        yaml_path_names = {"context", "default_modes", "added_modes"}
+        result: list[str] = []
+        for param in ctx.command.params:
+            name = param.name
+            if name is None or name in excluded_names or ctx.get_parameter_source(name) != ParameterSource.COMMANDLINE:
+                continue
+            option = param.opts[0]
+            if isinstance(param, click.Option) and param.is_flag:
+                result.append(option)
+                continue
+            for value in ctx.params[name] if param.multiple else [ctx.params[name]]:
+                if name in yaml_path_names and looks_like_yaml_path(value):
+                    value = os.path.abspath(value)
+                result.extend([option, str(value)])
+        return result
 
     @staticmethod
     @click.command(

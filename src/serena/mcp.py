@@ -181,13 +181,13 @@ class SerenaMCPFactory:
 
     def __init__(
         self,
-        transport: Literal["stdio", "sse", "streamable-http"],
+        transport: Literal["stdio", "sse", "streamable-http", "shared"],
         context: str = DEFAULT_CONTEXT,
         project: str | None = None,
         memory_log_handler: MemoryLogHandler | None = None,
     ):
         """
-        :param transport: The transport to use for the MCP server.
+        :param transport: The transport to use for the MCP server, where "shared" stands for a `SharedServer`.
         :param context: The context name or path to context file
         :param project: Either an absolute path to the project directory or a name of an already registered project.
             If the project passed here hasn't been registered yet, it will be registered automatically and can be activated by its name

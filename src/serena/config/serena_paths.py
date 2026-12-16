@@ -59,6 +59,10 @@ class SerenaPaths:
         If a name of a mode matches a name of a mode in SERENAS_OWN_MODES_YAML_DIR,
         the user mode will override the default mode definition.
         """
+        self.shared_instances_dir: str = os.path.join(self.serena_user_home_dir, "shared")
+        """
+        directory containing the sockets of the Serena servers that are shared by several sessions
+        """
         self.news_legacy_last_read_id_file: str = os.path.join(self.serena_user_home_dir, "last_read_news_snippet_id.txt")
         """
         file containing the ID of the last read news snippet

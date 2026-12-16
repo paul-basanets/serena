@@ -52,6 +52,10 @@ case, you can simply run the `start-mcp-server` command without any additional o
 See the section ["Configuring Your MCP Client"](030_clients) for specific information on how to configure your MCP client (e.g. Claude Code, Codex, Cursor, etc.)
 to use such a launch command.
 
+If you work with several agent sessions in the same project, add the `--shared` option to make them use a single Serena instance,
+which is started and stopped automatically.
+See section [Multiple Agents Accessing a Single Project/Serena Instance](shared-mode) for details.
+
 (streamable-http)=
 ### Streamable HTTP Mode
 

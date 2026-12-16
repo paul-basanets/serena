@@ -229,13 +229,64 @@ Depending on the language backend being used, the management of resources for ex
       serena start-project-server
 
 
+(shared-mode)=
 ### Multiple Agents Accessing a Single Project/Serena Instance
 
-If you want multiple agents to access the same project via a single Serena instance,
-i.e. you do not want several instances of Serena (including its language servers) to be running,
-you can achieve this by [starting the Serena MCP server in HTTP mode](streamable-http)
-and connecting all client agents to the same HTTP endpoint.
-The agents will then share the resources of the single Serena instance.
+By default, every agent session starts its own instance of Serena, including its own language servers.
+If you regularly have several sessions open in the same project, you can have them share a single instance, which saves
+memory and spares all but the first session the start of the language servers.
+Simply add the `--shared` option to the launch command in your client's configuration, e.g. in `.mcp.json` for Claude Code:
+
+```json
+{
+  "mcpServers": {
+    "serena": {
+      "command": "serena",
+      "args": ["start-mcp-server", "--context", "claude-code", "--project-from-cwd", "--shared"]
+    }
+  }
+}
+```
+
+There is nothing to start or stop manually:
+  * The first session starts the shared server, and further sessions connect to it.
+  * The server stops 10 minutes after the last session has ended.
+  * If the server is lost (e.g. because you have shut it down via the dashboard), calls running at that moment fail, and
+    the next call in any of the sessions starts a new server.
+
+**What is shared.** Sessions share a server only if it would be the same for each of them, i.e. if they use the same
+project folder, the same build of Serena, the same command-line options and the same configuration files.
+A session that is started after you have changed the configuration or updated Serena therefore gets a new server, while
+existing sessions continue to use the old one.
+A git worktree is a project folder of its own.
+
+**When Serena runs unshared.** If sharing is not possible, Serena runs as it does without the option and logs a warning.
+This applies
+  * on Windows,
+  * if there is no project at startup,
+  * in contexts which allow switching projects (e.g. `codex` and `desktop-app`),
+  * if [access to external projects](query-projects) is enabled,
+  * if the path of Serena's home directory is very long,
+  * if the shared server cannot be started.
+
+**Limitations.**
+  * Tool calls are executed one at a time, and the time a call spends waiting for the calls of other sessions counts towards
+    the tool timeout (`tool_timeout`, 240 seconds by default). A call that times out while waiting is not executed.
+  * The server keeps the environment (`PATH`, virtual environment, tokens, etc.) of the session that has started it.
+  * When a session ends, the calls it has already issued are still executed.
+  * A call that times out while it is being executed continues in the background, and the next call, which may be
+    another session's, starts nonetheless.
+  * Variables defined in the [REPL](agent-interfaces) are lost when the server is replaced.
+  * The very first session in a new project may not be shared with the second one, because Serena creates the project's
+    configuration file in the first session.
+  * A server that replaces a lost one uses the current configuration, even if it has changed since the sessions were started.
+    If you restore the previous configuration while these sessions are still open, new sessions will share this server as well,
+    although its configuration is no longer the current one. Shut it down via the dashboard in this case; the server that
+    replaces it uses the current configuration.
+
+**Alternative: HTTP mode.** On Windows, or if you want to control the server yourself, you can
+[start the Serena MCP server in HTTP mode](streamable-http) and connect all client agents to the same HTTP endpoint.
+The agents will then also share the resources of the single Serena instance.
 
 ### Multiple Agents Working on Different Projects
 
