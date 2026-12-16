@@ -253,6 +253,8 @@ There is nothing to start or stop manually:
   * The server stops 10 minutes after the last session has ended.
   * If the server is lost (e.g. because you have shut it down via the dashboard), calls running at that moment fail, and
     the next call in any of the sessions starts a new server.
+  * A server that has been frozen for a minute, e.g. by a regular expression with excessive backtracking, ends by itself and is
+    replaced in the same way.
 
 **What is shared.** Sessions share a server only if it would be the same for each of them, i.e. if they use the same
 project folder, the same build of Serena, the same command-line options and the same configuration files.
@@ -265,17 +267,25 @@ This applies
   * on Windows,
   * if there is no project at startup,
   * in contexts which allow switching projects (e.g. `codex` and `desktop-app`),
-  * if [access to external projects](query-projects) is enabled,
+  * if other projects can be accessed, i.e. if [access to external projects](query-projects) is enabled or the `fixed_tools`
+    setting contains `activate_project`,
   * if the path of Serena's home directory is very long,
   * if the shared server cannot be started.
+
+If the warning does not state the reason, you can find it in the log files, which are in the folder `logs` within Serena's home
+directory. The shared server has a log file of its own.
 
 **Limitations.**
   * Tool calls are executed one at a time, and the time a call spends waiting for the calls of other sessions counts towards
     the tool timeout (`tool_timeout`, 240 seconds by default). A call that times out while waiting is not executed.
   * The server keeps the environment (`PATH`, virtual environment, tokens, etc.) of the session that has started it.
+  * The server reads the `.gitignore` files and runs the `activation_command` only when it starts. For changes to take effect
+    in new sessions as well, shut it down via the dashboard.
   * When a session ends, the calls it has already issued are still executed.
   * A call that times out while it is being executed continues in the background, and the next call, which may be
     another session's, starts nonetheless.
+  * Requests that are still being processed when the client closes its output stream are not answered. This only concerns
+    non-interactive use, i.e. piping requests into Serena.
   * Variables defined in the [REPL](agent-interfaces) are lost when the server is replaced.
   * The very first session in a new project may not be shared with the second one, because Serena creates the project's
     configuration file in the first session.

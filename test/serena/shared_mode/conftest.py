@@ -67,6 +67,15 @@ def kill_server(marker: str, relay_logs: Iterable[Path] = ()) -> None:
     process = psutil.Process(pid)
     process.kill()
     process.wait(timeout=10)
+    await_loss_of_server(relay_logs)
+
+
+def await_loss_of_server(relay_logs: Iterable[Path]) -> None:
+    """
+    Waits until relays have noticed that their server is gone.
+
+    :param relay_logs: the files with the stderr output of the relays
+    """
     for relay_log in relay_logs:
         wait_until(lambda log_file=relay_log: "Serena's shared server has stopped." in log_file.read_text())
 
@@ -95,11 +104,16 @@ def socket_path(socket_dir: Path) -> str:
     return str(socket_dir / "s.sock")
 
 
-def toy_server_command(socket_path: str, idle_timeout: float | None = None) -> list[str]:
-    command = [sys.executable, TOY_SERVER, socket_path]
-    if idle_timeout is not None:
-        command.append(str(idle_timeout))
-    return command
+def toy_server_command(socket_path: str, idle_timeout: float = 600, freeze_timeout: float = 60) -> list[str]:
+    return [sys.executable, TOY_SERVER, socket_path, str(idle_timeout), str(freeze_timeout)]
+
+
+def await_toy_calls(socket_path: str, number: int) -> None:
+    """
+    Waits until the given number of calls have started in the toy server since the beginning of the test.
+    """
+    calls_file = Path(socket_path + ".calls")
+    wait_until(lambda: calls_file.exists() and calls_file.stat().st_size >= number)
 
 
 class RawClient:

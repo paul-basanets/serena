@@ -411,7 +411,8 @@ class SerenaMCPFactory:
             self.agent = self._create_serena_agent(config, modes=mode_selection_def, project_activation_error=project_activation_error)
 
         except Exception as e:
-            show_fatal_exception_safe(e)
+            # a shared server runs detached from the sessions, so nobody may be there to close a dialog
+            show_fatal_exception_safe(e, allow_gui=self.transport != "shared")
             raise
 
         instructions = self._get_initial_instructions()
