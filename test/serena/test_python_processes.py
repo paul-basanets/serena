@@ -44,6 +44,7 @@ class ProcessProbe:
         for module_name in self._SHADOWED_MODULES:
             (self.project_dir / f"{module_name}.py").write_text(self._recording_code(self.PROJECT_FILE_EXECUTED))
         monkeypatch.chdir(self.project_dir)
+        monkeypatch.setenv("SERENA_HOME", str(base_dir / "serena_home"))
 
         # intercept the GUI, which the dashboard's processes import
         stubs_dir = base_dir / "stubs"
@@ -70,7 +71,6 @@ class ProcessProbe:
         script = self._base_dir / "script.py"
         script.write_text(f"{code}\nimport psutil\npsutil.wait_procs(psutil.Process().children(), timeout=5)\n")
         env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
-        env["SERENA_HOME"] = str(self._base_dir / "serena_home")
         result = subprocess.run([sys.executable, str(script)], check=False, env=env, capture_output=True, text=True, timeout=60)
         assert result.returncode == 0, result.stderr
         return result.stdout
@@ -112,6 +112,24 @@ def test_starting_the_dashboard_window_does_not_execute_project_files(process_pr
 
     try:
         assert process_probe.await_outcome() == ProcessProbe.PURPOSE_REACHED
+    finally:
+        manager.shutdown()
+
+
+@pytest.mark.skipif(not DashboardManager.Mode.WEBVIEW.is_supported(), reason="the dashboard window is not supported on this platform")
+def test_failure_of_the_dashboard_window_is_logged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "webview.py").write_text("raise RuntimeError('there is no window')")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    serena_home = tmp_path / "home"
+    monkeypatch.setenv("SERENA_HOME", str(serena_home))
+
+    manager = DashboardManager(port=1, host_listen_address="127.0.0.1", open_dashboard_on_launch=False, mode_str="app")
+
+    try:
+        deadline = time.monotonic() + 30
+        while not any("there is no window" in log_file.read_text() for log_file in (serena_home / "logs").rglob("*.txt")):
+            assert time.monotonic() < deadline, "The failure was not logged"
+            time.sleep(0.05)
     finally:
         manager.shutdown()
 
