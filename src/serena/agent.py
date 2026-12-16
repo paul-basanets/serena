@@ -534,6 +534,9 @@ class DashboardManager:
             If the viewer is not supported on the current platform, then this controls whether to open the browser window.
         """
         code = (
+            # write messages and errors to a log file, beginning with the ones that occur while importing the GUI library
+            "import sys; from serena.config.serena_paths import SerenaPaths; "
+            "sys.stderr = open(SerenaPaths().get_next_log_file_path('dashboard-viewer'), 'w', buffering=1, encoding='utf-8'); "
             "from serena.agent import DashboardManager; "
             f"DashboardManager._start_dashboard_viewer_process_function({self.url!r}, {minimized!r}, {os.getpid()})"
         )
