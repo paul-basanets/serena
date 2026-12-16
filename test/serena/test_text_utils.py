@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from collections.abc import Callable
 
 import pytest
@@ -260,6 +262,30 @@ class MockFileCollection(FileCollection):
 
 
 class TestSearchFiles:
+    def test_running_search_does_not_delay_the_end_of_the_process(self) -> None:
+        """A search which exceeds the tool timeout goes on in the background; Serena must be able to end nonetheless."""
+        code = """
+import threading, time
+from serena.project import FileCollection, FileProxy, search_files
+
+class SlowFile(FileProxy):
+    def is_glob_supported(self):
+        return True
+
+    def get_contents(self):
+        is_reading.set()
+        time.sleep(60)
+
+    def get_relative_path(self):
+        return "file.txt"
+
+is_reading = threading.Event()
+files = FileCollection([SlowFile() for _ in range(3)])
+threading.Thread(target=search_files, args=(files, "x"), daemon=True).start()
+is_reading.wait()
+"""
+        assert subprocess.run([sys.executable, "-c", code], check=False, timeout=20).returncode == 0
+
     @pytest.mark.parametrize(
         "file_paths, pattern, paths_include_glob, paths_exclude_glob, expected_matched_files, description",
         [
