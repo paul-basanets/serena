@@ -311,8 +311,9 @@ class SerenaDashboardTrayManager:
         icon_img = Image.open(dashboard_path / icon_filename)
 
         # start Flask in a background thread
+        # (the project's .env file must not affect this process, nor the processes it starts)
         flask_thread = threading.Thread(
-            target=lambda: self._app.run(host=self.HOST, port=self.PORT, debug=False, use_reloader=False, threaded=True),
+            target=lambda: self._app.run(host=self.HOST, port=self.PORT, debug=False, load_dotenv=False, use_reloader=False, threaded=True),
             daemon=True,
         )
         flask_thread.start()

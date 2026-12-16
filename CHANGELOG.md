@@ -47,7 +47,10 @@ Status of the `main` branch. Changes prior to the next official version change w
   - Add option `--shared` to `start-mcp-server`: all sessions which use the same project and options share a single Serena
     instance (including its language servers), which is started and stopped automatically. Not available on Windows.
   - Security: opening the dashboard, searching for a pattern and indexing a project could execute Python files of the current
-    directory, i.e. typically the project, if they were named like certain modules, e.g. `multiprocessing.py`
+    directory, i.e. typically the project, if they were named like certain modules, e.g. `multiprocessing.py`.
+    The same applied to the language servers `fortls` and, if Node.js was not installed, `pyright`
+  - Security: the dashboard and the project server loaded environment variables from the `.env` file of the current directory,
+    i.e. typically the project, which could be used to execute the project's files, e.g. via `PYTHONPATH`
 
 * JetBrains:
   - Fix: When applying a non-symbolic edit, do not raise a post-edit exception during IDE file refresh
