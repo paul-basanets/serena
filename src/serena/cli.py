@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -962,6 +963,8 @@ class ProjectCommands(AutoRegisteringGroup):
             files_failed = []
             language_file_counts: dict[LanguageServerIdLike, int] = collections.defaultdict(lambda: 0)
             last_save_time = time.monotonic()
+            # (tqdm's default lock uses multiprocessing, whose helper process imports modules from the current directory)
+            tqdm.set_lock(threading.RLock())
             for i, project_file in enumerate(tqdm(files, desc="Indexing")):
                 project_file: Project.ProjectFile
                 rel_path = project_file.rel_path

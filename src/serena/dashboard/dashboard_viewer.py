@@ -9,6 +9,7 @@ from sensai.util import logging
 
 from serena.config.serena_paths import SerenaPaths
 from serena.constants import SERENA_DASHBOARD_DIR
+from serena.util.python_process import python_command
 from serena.util.pywebview import WebViewWithTray
 
 log = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ def open_url_in_browser(url: str, use_subprocess: bool = False) -> None:
         # Use a subprocess to avoid any output from webbrowser.open being written to stdout
         try:
             p = subprocess.Popen(
-                [sys.executable, "-c", f"import webbrowser; webbrowser.open({url!r})"],
+                python_command("-c", f"import webbrowser; webbrowser.open({url!r})"),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

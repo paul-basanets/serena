@@ -22,6 +22,7 @@ from sensai.util import logging
 from serena.config.serena_paths import SerenaPaths
 from serena.constants import SERENA_DASHBOARD_DIR, SerenaPorts
 from serena.dashboard.dashboard_viewer import SerenaDashboardViewer, open_url_in_browser
+from serena.util.python_process import python_command
 from serena.util.tray import create_tray_icon
 
 log = logging.getLogger(__name__)
@@ -378,11 +379,10 @@ class SerenaDashboardTrayManager:
 
         # spawn a detached process
         log.info("Starting new dashboard tray manager process")
-        cmd = [
-            sys.executable,
+        cmd = python_command(
             "-c",
             "from serena.dashboard.dashboard_tray_manager import SerenaDashboardTrayManager; SerenaDashboardTrayManager().run()",
-        ]
+        )
         kwargs: dict[str, Any] = {
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,

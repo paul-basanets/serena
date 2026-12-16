@@ -44,6 +44,8 @@ Status of the `main` branch. Changes prior to the next official version change w
   - `ext` facade (`ExternalProjectContextManager`) now auto-registers a project if a path is given and an 
     associated `project.yml` is present. 
   - Fix: reading, deleting, or moving a nonexistent nested memory topic no longer creates empty parent directories (#2322)
+  - Security: opening the dashboard, searching for a pattern and indexing a project could execute Python files of the current
+    directory, i.e. typically the project, if they were named like certain modules, e.g. `multiprocessing.py`
 
 * JetBrains:
   - Fix: When applying a non-symbolic edit, do not raise a post-edit exception during IDE file refresh

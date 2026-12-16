@@ -4,7 +4,6 @@ The Serena Model Context Protocol (MCP) Server
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import json
-import multiprocessing
 import os
 import platform
 import signal
@@ -78,6 +77,7 @@ from serena.tools import (
 from serena.util.gui import system_has_usable_display
 from serena.util.inspection import iter_subclasses
 from serena.util.logging import MemoryLogHandler
+from serena.util.python_process import python_command
 from solidlsp.ls_config import LanguageServerIdLike
 from solidlsp.util import subprocess_util
 from solidlsp.util.subprocess_util import subprocess_run
@@ -485,7 +485,7 @@ class DashboardManager:
 
         self._port = port
         self._mode = mode
-        self._dashboard_viewer_process: multiprocessing.Process | None = None
+        self._dashboard_viewer_process: subprocess.Popen | None = None
         self._tray_manager_lock = threading.Lock()
 
         dashboard_host = host_listen_address
@@ -531,10 +531,17 @@ class DashboardManager:
         :param minimized: whether the dashboard viewer should be started minimized (if supported on the current platform).
             If the viewer is not supported on the current platform, then this controls whether to open the browser window.
         """
-        self._dashboard_viewer_process = multiprocessing.Process(
-            target=self._start_dashboard_viewer_process_function, args=(self.url, minimized, os.getpid()), daemon=True
+        code = (
+            "from serena.agent import DashboardManager; "
+            f"DashboardManager._start_dashboard_viewer_process_function({self.url!r}, {minimized!r}, {os.getpid()})"
         )
-        self._dashboard_viewer_process.start()
+        self._dashboard_viewer_process = subprocess.Popen(
+            python_command("-c", code),
+            # this process' streams belong to the MCP client in stdio mode
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
     def _tray_manager_register(self, open_on_launch: bool, active_project: Project | None) -> None:
         """
