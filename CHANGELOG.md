@@ -118,7 +118,8 @@ Status of the `main` branch. Changes prior to the next official version change w
   - Angular: reduce memory usage and the latency of the first cross-file query
     - The first cross-file query no longer waits a fixed 5s if ngserver has reported the project load as finished
     - The companion TypeScript server no longer runs a separate syntax server, which held a second copy of every
-      opened file. In return, the first `.ts` symbol overview of a session waits for the project load
+      opened file. In return, a `.ts` symbol overview waits for the project load if the project is not loaded, i.e. at the
+      beginning of a session and, if there are several `tsconfig.json` files, whenever the project changes
     - Fix: automatic type acquisition was still enabled in the companion TypeScript server
 
 * CLI:
