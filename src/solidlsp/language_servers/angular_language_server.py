@@ -186,7 +186,7 @@ class AngularTypeScriptServer(TypeScriptLanguageServer):
         params = super()._create_base_initialize_params()
         # Load @angular/language-service as a tsserver plugin via typescript-language-server's
         # initializationOptions.plugins API (the same API Vue uses for @vue/typescript-plugin).
-        params["initializationOptions"] = {
+        params["initializationOptions"] |= {
             "plugins": [
                 {
                     "name": "@angular/language-service",
@@ -196,6 +196,8 @@ class AngularTypeScriptServer(TypeScriptLanguageServer):
             ],
             "tsserver": {
                 "path": self._custom_tsdk_path,
+                # the dedicated syntax server would hold a second copy of every opened file
+                "useSyntaxServer": "never",
             },
         }
         if "workspace" in params["capabilities"]:
@@ -255,6 +257,9 @@ class AngularLanguageServer(SolidLanguageServer):
             solidlsp_settings,
         )
         self.server_ready = threading.Event()
+        """
+        set once ngserver has reported the completion of the project load triggered last; it remains unset if the report never arrives
+        """
         self._ts_server: AngularTypeScriptServer | None = None
         self._ts_server_started = False
         self._html_server: VsCodeHtmlLanguageServer | None = None
@@ -650,7 +655,6 @@ class AngularLanguageServer(SolidLanguageServer):
         seed = self._find_representative_source_file(self.repository_root_path)
         if seed is None:
             log.info("No TypeScript project to warm ngserver up with; skipping the project load wait")
-            self.server_ready.set()
             return
 
         log.info("Opening %s to trigger the ngserver project load", seed)
@@ -658,18 +662,15 @@ class AngularLanguageServer(SolidLanguageServer):
             with self.open_file(os.path.relpath(seed, self.repository_root_path)):
                 if not self.server_ready.wait(timeout=self.NG_SERVER_READY_TIMEOUT):
                     log.info("Timeout waiting for ngserver project load; proceeding anyway")
-                    self.server_ready.set()
         except SolidLSPException as e:
             # A terminated ngserver is not a warm-up problem: swallowing it would report a
             # successful startup and surface the failure from whatever ran next instead.
             if e.is_language_server_terminated():
                 raise
             log.warning("ngserver warm-up via %s failed (%s); proceeding anyway", seed, e)
-            self.server_ready.set()
         except Exception as e:
             # The warm-up is an optimisation; a seed file we cannot read is no reason to fail startup.
             log.warning("ngserver warm-up via %s failed (%s); proceeding anyway", seed, e)
-            self.server_ready.set()
 
     @override
     def _find_representative_source_file(self, directory: str) -> str | None:
@@ -728,7 +729,6 @@ class AngularLanguageServer(SolidLanguageServer):
             log.info("Additional workspace project load finished")
         else:
             log.info("Timeout waiting for additional workspace project load; proceeding anyway")
-            self.server_ready.set()
 
     @override
     def stop(self, shutdown_timeout: float = 5.0) -> None:
@@ -738,7 +738,7 @@ class AngularLanguageServer(SolidLanguageServer):
 
     @override
     def _get_wait_time_for_cross_file_referencing(self) -> float:
-        return 5.0
+        return 0.0 if self.server_ready.is_set() else 5.0
 
     @override
     def _get_preferred_definition(self, definitions: list[ls_types.Location]) -> ls_types.Location:

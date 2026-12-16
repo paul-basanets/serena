@@ -106,6 +106,11 @@ Status of the `main` branch. Changes prior to the next official version change w
     of a fixed delay before the first cross-file request; add `jvm_options` setting (e.g. `-Xmx`).
   - Fix: with `typescript_tsgo`, reference searches missed imports, re-exports and implementing members,
     so `safe_delete_symbol` could delete a symbol that was still re-exported (#2286)
+  - Angular: reduce memory usage and the latency of the first cross-file query
+    - The first cross-file query no longer waits a fixed 5s if ngserver has reported the project load as finished
+    - The companion TypeScript server no longer runs a separate syntax server, which held a second copy of every
+      opened file. In return, the first `.ts` symbol overview of a session waits for the project load
+    - Fix: automatic type acquisition was still enabled in the companion TypeScript server
 
 * CLI:
   - health-check: Remove the "find references" step, as it is not universally supported by language servers (#2253)
