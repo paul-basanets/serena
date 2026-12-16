@@ -414,6 +414,19 @@ class TestAngularProjectWarmUp:
         assert any(d["relativePath"] == TS_FILE for d in definitions), f"Expected a definition in {TS_FILE}, got: {definitions}"
         assert elapsed < 4.0, f"First cross-file query took {elapsed:.1f}s"
 
+    def test_first_cross_file_query_is_not_delayed_after_symbol_overview(self) -> None:
+        """The overview has made the companion load the project already, so there is no project load left to wait for."""
+        with start_ls_context(LanguageServerId.ANGULAR) as ls:
+            assert ls.request_document_symbols(TS_FILE).root_symbols
+            coords = find_text_coordinates(read_repo_file(ls, TS_FILE), r"class (\w+)")
+            assert coords is not None
+            start_time = time.perf_counter()
+            definitions = ls.request_definition(TS_FILE, coords.line, coords.col)
+            elapsed = time.perf_counter() - start_time
+
+        assert any(d["relativePath"] == TS_FILE for d in definitions)
+        assert elapsed < 4.0, f"First cross-file query took {elapsed:.1f}s"
+
 
 class TestAngularCompanionProcesses:
     """The TypeScript companion must not run processes that Serena does not need, as each one costs considerable memory."""

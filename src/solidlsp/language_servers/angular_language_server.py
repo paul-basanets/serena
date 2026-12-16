@@ -213,6 +213,12 @@ class AngularTypeScriptServer(TypeScriptLanguageServer):
         self.server.on_request("workspace/configuration", workspace_configuration_handler)
         super()._start_server()
 
+    @override
+    def _pre_open_for_cross_file_references(self) -> None:
+        # Do not expect a project load: if a query triggers one, the single tsserver completes it before it answers,
+        # and if the project is loaded already, the wait for the beginning of a load would be in vain.
+        pass
+
 
 class AngularLanguageServer(SolidLanguageServer):
     """
