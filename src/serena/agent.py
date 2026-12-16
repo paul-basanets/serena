@@ -66,6 +66,7 @@ from serena.tools import (
     InitialInstructionsTool,
     OnboardingTool,
     OpenDashboardTool,
+    QueryProjectTool,
     ReadMemoryTool,
     ReplaceContentTool,
     SerenaReplTool,
@@ -922,6 +923,20 @@ class SerenaAgent:
             and a project at startup
         """
         return self._is_single_project
+
+    def is_confined_to_project(self) -> bool:
+        """
+        :return: whether this is a single-project session in which, furthermore, no exposed tool is able to activate or
+            access another project
+        """
+        if not self._is_single_project:
+            return False
+        if any(self._exposed_tools.contains_tool_class(tool_class) for tool_class in (ActivateProjectTool, QueryProjectTool)):
+            return False
+        if self._exposed_tools.contains_tool_class(SerenaReplTool):
+            facades = self.get_repl().entrypoint.get_facade_availability_info().facades
+            return not any(facade.name == ExternalProjectsApi.NAME and facade.is_enabled for facade in facades)
+        return True
 
     def get_agent_interface(self) -> AgentInterface:
         return self._agent_interface

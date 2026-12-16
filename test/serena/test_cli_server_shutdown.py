@@ -18,6 +18,7 @@ from mcp.server.mcpserver import MCPServer
 from serena.cli import TopLevelCommands, agent_shutdown_on_signal
 from serena.config.serena_config import SerenaPaths
 from serena.mcp import SerenaMCPFactory
+from serena.shared_mode.server import SharedServer
 
 
 def test_shutdown_agent_calls_on_shutdown_once() -> None:
@@ -57,6 +58,30 @@ def test_http_server_shuts_agent_down_when_the_loop_ends(
     monkeypatch.setattr(uvicorn.Server, "serve", serve)
 
     result = CliRunner().invoke(TopLevelCommands.start_mcp_server, ["--transport", transport, "--host", "127.0.0.2", "--port", "8123"])
+
+    if fail:
+        assert isinstance(result.exception, RuntimeError)
+    else:
+        assert result.exit_code == 0, result.exception
+    factory.return_value.shutdown_agent.assert_called_once()
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_shared_server_shuts_agent_down_when_it_stops(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fail: bool) -> None:
+    factory = MagicMock()
+    factory.return_value.create_mcp_server.return_value = MCPServer("test")
+    monkeypatch.setattr("serena.mcp.SerenaMCPFactory", factory)
+    monkeypatch.setattr(SerenaPaths(), "get_next_log_file_path", lambda prefix: str(tmp_path / "server.log"))
+
+    def run(server: SharedServer) -> None:
+        # the agent must still be up while the server serves
+        factory.return_value.shutdown_agent.assert_not_called()
+        if fail:
+            raise RuntimeError("server failed")
+
+    monkeypatch.setattr(SharedServer, "run", run)
+
+    result = CliRunner().invoke(TopLevelCommands.start_mcp_server, ["--shared-socket", str(tmp_path / "s.sock")])
 
     if fail:
         assert isinstance(result.exception, RuntimeError)
