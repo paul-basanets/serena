@@ -1,8 +1,12 @@
 """Tests for the mcp.py module in serena."""
 
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
 import pytest
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.tools.base import Tool as MCPTool
+from mcp.types import ClientCapabilities, Implementation, InitializeRequestParams
 
 from serena.agent import Tool, ToolRegistry
 from serena.analytics import ReplFacadeMethodUsageStats
@@ -310,3 +314,22 @@ def test_make_tool_all_tools(tool_class) -> None:
 
     # The description should be a string (either from docstring or default)
     assert isinstance(mcp_tool.description, str)
+
+
+def test_tool_call_records_client_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    class ClientNameTool(BaseMockTool):
+        def apply(self) -> str:
+            """Returns nothing of interest."""
+            return "ok"
+
+    monkeypatch.setattr(Tool, "_last_tool_call_client_str", None)
+    tool = ClientNameTool()
+    tool.agent.serena_config = SimpleNamespace(tool_timeout=1)
+    ctx = MagicMock()
+    ctx.session.client_params = InitializeRequestParams(
+        protocol_version="2025-11-25", capabilities=ClientCapabilities(), client_info=Implementation(name="my-client", version="1.2")
+    )
+
+    tool.apply_ex(mcp_ctx=ctx)
+
+    assert Tool.get_last_tool_call_client_str() == "my-client 1.2"

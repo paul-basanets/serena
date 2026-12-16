@@ -62,6 +62,8 @@ Status of the `main` branch. Changes prior to the next official version change w
   - Fix: `get_symbols_overview` rejected directories with an error that advertised them
     ("File or directory X does not exist in the project"); it now names only files and points to
     `list_dir`
+  - Fix: the name of the connected client was no longer determined, which logged a failure for every tool call,
+    and the dashboard never showed it
 
 * Language Servers:
   - Fix: `get_diagnostics_for_file` reports when no configured language server supports the requested file.

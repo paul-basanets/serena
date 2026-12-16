@@ -7,9 +7,8 @@ import time
 from abc import ABC
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
-from mcp import Implementation
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_metadata
 from sensai.util import logging
@@ -154,7 +153,7 @@ class Tool(Component):
 
     @classmethod
     def set_last_tool_call_client_str(cls, client_str: str | None) -> None:
-        cls._last_tool_call_client_str = client_str
+        Tool._last_tool_call_client_str = client_str
 
     @classmethod
     def get_last_tool_call_client_str(cls) -> str | None:
@@ -349,7 +348,7 @@ class Tool(Component):
             try:
                 client_params = mcp_ctx.session.client_params
                 if client_params is not None:
-                    client_info = cast(Implementation, client_params.clientInfo)
+                    client_info = client_params.client_info
                     client_str = client_info.title if client_info.title else client_info.name + " " + client_info.version
                     if client_str != self.get_last_tool_call_client_str():
                         log.debug(f"Updating client info: {client_info}")
