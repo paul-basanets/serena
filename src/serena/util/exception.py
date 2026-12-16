@@ -42,14 +42,20 @@ def is_headless_environment() -> bool:
     return False
 
 
-def show_fatal_exception_safe(e: Exception) -> None:
+def show_fatal_exception_safe(e: Exception, allow_gui: bool = True) -> None:
     """
     Shows the given exception in the GUI log viewer on the main thread and ensures that the exception is logged or at
     least printed to stderr.
+
+    :param e: the exception
+    :param allow_gui: whether the GUI may be used, which blocks until the user closes it
     """
     # Log the error and print it to stderr
     log.error(f"Fatal exception: {e}", exc_info=e)
     print(f"Fatal exception: {e}", file=sys.stderr)
+
+    if not allow_gui:
+        return
 
     # Don't attempt GUI in headless environments
     if is_headless_environment():

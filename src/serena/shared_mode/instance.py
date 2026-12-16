@@ -36,16 +36,36 @@ class SharedInstance:
     code which starts a command, given as the arguments after the file descriptor to pass on to it
     """
 
-    def __init__(self, socket_path: str, server_command: Sequence[str], start_timeout: float = START_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self,
+        socket_path: str,
+        server_command: Sequence[str],
+        server_dir: str | None = None,
+        start_timeout: float = START_TIMEOUT_SECONDS,
+    ) -> None:
         """
-        :param socket_path: the path of the server's socket, whose folder must exist
+        :param socket_path: the path of the server's socket
         :param server_command: the command which starts a server on that socket
+        :param server_dir: the folder in which the command is run; by default, the current one
         :param start_timeout: the time in seconds within which a connection must be available,
             including the time during which other processes are starting the server
         """
         self._socket_path = socket_path
         self._server_command = server_command
+        self._server_dir = server_dir
         self._start_timeout = start_timeout
+
+    @staticmethod
+    def create_lock(socket_path: str, timeout: float) -> FileLock:
+        """
+        Creates the lock to be held when starting a server on a socket and when removing the socket's file.
+        This also creates the socket's folder, if necessary, such that only the user can access it.
+
+        :param socket_path: the path of the socket
+        :param timeout: the time in seconds to wait for the lock
+        """
+        os.makedirs(os.path.dirname(socket_path), mode=0o700, exist_ok=True)
+        return FileLock(socket_path + ".lock", timeout=timeout)
 
     def connect(self) -> SharedConnection:
         """
@@ -57,7 +77,7 @@ class SharedInstance:
         """
         deadline = time.monotonic() + self._start_timeout
         try:
-            with FileLock(self._socket_path + ".lock", timeout=self._start_timeout):
+            with self.create_lock(self._socket_path, self._start_timeout):
                 try:
                     return self._open_connection(deadline)
                 except TimeoutError:
@@ -104,6 +124,7 @@ class SharedInstance:
                 subprocess.run(
                     python_command("-c", self._STARTER_CODE, str(write_end), *self._server_command),
                     check=False,
+                    cwd=self._server_dir,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,

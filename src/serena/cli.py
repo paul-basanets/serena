@@ -505,17 +505,19 @@ class TopLevelCommands(AutoRegisteringGroup):
 
         project_file = project_file_arg or project
 
+        mode_selection_def: ModeSelectionDefinition | None = None
+        if default_modes or added_modes:
+            mode_selection_def = ModeSelectionDefinitionWithAddedModes(default_modes=default_modes or None, added_modes=added_modes or None)
+        selected_agent_interface = AgentInterface.from_str(agent_interface) if agent_interface else None
+
         # use the shared server instead of a new one, if possible
         if shared:
-            launcher = SharedModeLauncher(project_file, context, TopLevelCommands._get_explicit_server_options(ctx))
+            server_options = TopLevelCommands._get_explicit_server_options(ctx)
+            launcher = SharedModeLauncher(project_file, context, mode_selection_def, selected_agent_interface, server_options)
             obstacle = launcher.get_obstacle()
             if obstacle is None:
                 launcher.launch()
             log.warning("Serena runs unshared: %s", obstacle)
-
-        mode_selection_def: ModeSelectionDefinition | None = None
-        if default_modes or added_modes:
-            mode_selection_def = ModeSelectionDefinitionWithAddedModes(default_modes=default_modes or None, added_modes=added_modes or None)
 
         factory = SerenaMCPFactory(
             transport="shared" if shared_socket is not None else transport,
@@ -526,7 +528,7 @@ class TopLevelCommands(AutoRegisteringGroup):
         server = factory.create_mcp_server(
             mode_selection_def=mode_selection_def,
             language_backend=LanguageBackendRegistry.get_instance().resolve(language_backend) if language_backend else None,
-            agent_interface=AgentInterface.from_str(agent_interface) if agent_interface else None,
+            agent_interface=selected_agent_interface,
             enable_web_dashboard=enable_web_dashboard,
             open_web_dashboard=open_web_dashboard,
             enable_gui_log_window=enable_gui_log_window,

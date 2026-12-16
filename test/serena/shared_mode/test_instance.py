@@ -91,6 +91,15 @@ def test_killed_server_is_replaced(socket_path: str) -> None:
     assert new_pid != original_pid
 
 
+def test_deleted_socket_folder_is_replaced_by_a_private_one(socket_dir: Path) -> None:
+    folder = socket_dir / "sockets"
+    socket_path = str(folder / "s.sock")
+
+    SharedInstance(socket_path, toy_server_command(socket_path)).connect()
+
+    assert folder.stat().st_mode & 0o777 == 0o700
+
+
 def test_failing_server_is_reported_quickly(socket_path: str) -> None:
     instance = SharedInstance(socket_path, [sys.executable, "-c", "raise SystemExit(1)"])
 

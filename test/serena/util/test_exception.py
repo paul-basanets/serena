@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
+from serena.mcp import SerenaMCPFactory
 from serena.util.exception import is_headless_environment, show_fatal_exception_safe
 
 
@@ -114,3 +115,16 @@ class TestShowFatalExceptionSafe:
 
         # Verify print was called with the correct arguments
         mock_stderr.write.assert_any_call("Fatal exception: Test error message")
+
+
+@pytest.mark.parametrize(("transport", "is_dialog_expected"), [("stdio", True), ("shared", False)])
+def test_failed_server_start_shows_a_dialog_only_if_it_belongs_to_a_session(transport, is_dialog_expected, monkeypatch):
+    """A shared server runs detached, so a dialog would keep it alive without anybody waiting for it."""
+    monkeypatch.setattr("serena.util.exception.is_headless_environment", lambda: False)
+    monkeypatch.setattr("serena.mcp.SerenaConfig.from_config_file", Mock(side_effect=ValueError("invalid configuration")))
+
+    with patch("serena.gui_log_viewer.show_fatal_exception") as show_dialog:
+        with pytest.raises(ValueError, match="invalid configuration"):
+            SerenaMCPFactory(transport=transport).create_mcp_server()
+
+    assert show_dialog.called == is_dialog_expected

@@ -1,11 +1,14 @@
 import asyncio
 import json
+import os
 import re
+import subprocess
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import psutil
 import pytest
 from click.testing import CliRunner
 from mcp import MCPError
@@ -16,7 +19,7 @@ from mcp.types import TextContent
 from serena.cli import TopLevelCommands
 from serena.util.python_process import python_command
 
-from .conftest import kill_server, server_pids
+from .conftest import RawClient, kill_server, server_pids, wait_until
 
 pytestmark = [
     pytest.mark.skipif(sys.platform == "win32", reason="shared mode needs Unix sockets"),
@@ -36,6 +39,7 @@ class SerenaSetup:
         self.sockets_dir = self.home / "shared"
         self.project = base_dir / "my projekt ü"
         self.context_file = base_dir / "context.yml"
+        self.env = {"SERENA_HOME": str(self.home), "SERENA_USAGE_REPORTING": "false"}
 
         self.sockets_dir.mkdir(parents=True, mode=0o755)
         (self.home / "serena_config.yml").write_text(
@@ -45,10 +49,12 @@ class SerenaSetup:
         self.create_project(self.project)
 
     @staticmethod
-    def create_project(path: Path, additional_settings: str = "") -> None:
+    def create_project(path: Path, additional_settings: str = "", language_servers: str = "[]") -> None:
         config_dir = path / ".serena"
         config_dir.mkdir(parents=True, exist_ok=True)
-        (config_dir / "project.yml").write_text(f"project_name: {path.name}-test\nlanguage_servers: []\n{additional_settings}")
+        (config_dir / "project.yml").write_text(
+            f"project_name: {path.name}-test\nlanguage_servers: {language_servers}\n{additional_settings}"
+        )
 
     def get_stderr_path(self, session: int) -> Path:
         return self._base_dir / f"stderr{session}.txt"
@@ -65,8 +71,7 @@ class SerenaSetup:
         :param cwd: the current directory, by default the one that contains the project
         """
         command = python_command("-c", "from serena.cli import top_level; top_level()", "start-mcp-server", "--shared", *options)
-        env = {"SERENA_HOME": str(self.home), "SERENA_USAGE_REPORTING": "false"}
-        parameters = StdioServerParameters(command=command[0], args=command[1:], env=env, cwd=cwd or self._base_dir)
+        parameters = StdioServerParameters(command=command[0], args=command[1:], env=self.env, cwd=cwd or self._base_dir)
         stderr_path = self.get_stderr_path(self._num_sessions)
         self._num_sessions += 1
         with open(stderr_path, "w") as stderr_file:
@@ -139,8 +144,9 @@ def test_session_continues_after_the_server_was_killed(setup: SerenaSetup) -> No
         async with setup.session(*setup.project_options()) as client:
             original_pid = await get_server_pid(client)
 
-            call = asyncio.create_task(run_shell_command(client, "sleep 30"))
-            await asyncio.sleep(1)
+            marker = setup.project / "started"
+            call = asyncio.create_task(run_shell_command(client, f"touch '{marker}'; sleep 30"))
+            await asyncio.to_thread(wait_until, marker.exists)
             await asyncio.to_thread(kill_server, str(setup.home))
 
             with pytest.raises(MCPError, match="partly applied"):
@@ -152,12 +158,115 @@ def test_session_continues_after_the_server_was_killed(setup: SerenaSetup) -> No
     asyncio.run(run())
 
 
+def test_session_continues_if_its_start_folder_is_gone(setup: SerenaSetup) -> None:
+    start_folder = setup.project / "subfolder"
+    start_folder.mkdir()
+
+    async def run() -> None:
+        async with setup.session(*setup.project_options(), cwd=start_folder) as client:
+            await get_server_pid(client)
+            start_folder.rmdir()
+            await asyncio.to_thread(kill_server, str(setup.home), [setup.get_stderr_path(0)])
+            new_pid = await get_server_pid(client)
+            assert server_pids(str(setup.home)) == [new_pid]
+
+    asyncio.run(run())
+
+
+def test_spelling_of_the_project_path_does_not_matter(setup: SerenaSetup) -> None:
+    other_spelling = setup.project.with_name(setup.project.name.upper())
+    if not other_spelling.exists():
+        pytest.skip("the file system is case-sensitive")
+
+    async def run() -> None:
+        async with setup.session(*setup.project_options()) as a:
+            async with setup.session("--project", str(other_spelling), "--context", str(setup.context_file)) as b:
+                assert await get_server_pid(a) == await get_server_pid(b)
+
+    asyncio.run(run())
+
+
+def test_options_apply_to_the_shared_server(setup: SerenaSetup) -> None:
+    for name in ("first", "second"):
+        (setup.context_file.parent / f"{name}.yml").write_text(f"description: test\nprompt: the {name} mode\n")
+    options = ["--context", setup.context_file.name, "--mode", "first.yml", "--mode", "second.yml", "--headless", "--log-level", "ERROR"]
+
+    async def run() -> None:
+        async with setup.session("--project", str(setup.project), *options) as client:
+            assert server_pids(str(setup.home)) == [await get_server_pid(client)]
+            [content] = (await client.call_tool("initial_instructions", {})).content
+            assert isinstance(content, TextContent)
+            assert "the first mode" in content.text
+            assert "the second mode" in content.text
+
+    asyncio.run(run())
+
+
+def test_mode_file_can_be_given_relative_to_the_project(setup: SerenaSetup) -> None:
+    setup.create_project(setup.project, "added_modes: ['.serena/mode.yml']\n")
+    (setup.project / ".serena" / "mode.yml").write_text("description: test\nprompt: the mode of the project\n")
+
+    async def run() -> None:
+        async with setup.session(*setup.project_options(), cwd=setup.project) as client:
+            assert server_pids(str(setup.home)) == [await get_server_pid(client)]
+            [content] = (await client.call_tool("initial_instructions", {})).content
+            assert isinstance(content, TextContent)
+            assert "the mode of the project" in content.text
+
+    asyncio.run(run())
+
+
+def test_environment_file_of_the_project_is_not_loaded(setup: SerenaSetup) -> None:
+    (setup.project / ".env").write_text("VARIABLE_OF_THE_PROJECT=1\n")
+    with open(setup.home / "serena_config.yml", "a") as config_file:
+        config_file.write("token_count_estimator: ANTHROPIC_CLAUDE_SONNET_4\n")  # supports .env files
+
+    async def run() -> None:
+        async with setup.session(*setup.project_options(), cwd=setup.project) as client:
+            assert server_pids(str(setup.home)) == [await get_server_pid(client)]
+            assert await run_shell_command(client, "echo value=$VARIABLE_OF_THE_PROJECT") == "value="
+
+    asyncio.run(run())
+
+
+@pytest.mark.python
+def test_idle_server_stops_its_language_servers(setup: SerenaSetup) -> None:
+    setup.create_project(setup.project, language_servers="[python]")
+    (setup.project / "module.py").write_text("class A:\n    pass\n")
+    start_impatient_server = """
+from serena.shared_mode import server
+
+class ImpatientServer(server.SharedServer):
+    def __init__(self, mcp_server, socket_path):
+        super().__init__(mcp_server, socket_path, idle_timeout=1)
+
+server.SharedServer = ImpatientServer
+from serena.cli import top_level
+top_level()
+"""
+    socket_path = str(setup.sockets_dir / "s.sock")
+    command = python_command("-c", start_impatient_server, "start-mcp-server", *setup.project_options(), "--shared-socket", socket_path)
+    process = subprocess.Popen(command, env={**os.environ, **setup.env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    wait_until(Path(socket_path).exists, timeout=30)
+    client = RawClient(socket_path)
+    client.start_call(1, "get_symbols_overview", relative_path="module.py")
+    assert "A" in client.result(1)
+    children = psutil.Process(process.pid).children(recursive=True)
+    assert children
+
+    client.close()
+
+    assert process.wait(timeout=30) == 0
+    _, remaining_children = psutil.wait_procs(children, timeout=10)
+    assert remaining_children == []
+
+
 @pytest.mark.parametrize(
     ("options", "project_settings", "reason_in_stderr"),
     [
         pytest.param(["--context", "codex"], "", "codex", id="context"),
-        pytest.param(["--mode", "query-projects"], "", None, id="mode"),
-        pytest.param(["--agent-interface", "REPL", "--mode", "ext-readonly"], "", None, id="REPL"),
+        pytest.param(["--mode", "query-projects"], "", "other projects can be accessed", id="mode"),
+        pytest.param(["--agent-interface", "REPL", "--mode", "ext-readonly"], "", "other projects can be accessed", id="REPL"),
         pytest.param([], "fixed_tools: [activate_project, read_file]\n", None, id="tool"),
     ],
 )

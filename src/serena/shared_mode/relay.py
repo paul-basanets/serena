@@ -27,6 +27,11 @@ class RelayArguments:
     """
     the command which starts a shared server on the socket
     """
+    server_dir: str
+    """
+    the folder in which to run that command. It must not depend on the session, whose current folder may be deleted
+    while the server is still needed.
+    """
     fallback_command: list[str]
     """
     the command to run instead if the server cannot be started
@@ -48,6 +53,10 @@ class _Message:
     line: bytes
     method: str | None = None
     id: RequestId | None = None
+    cancelled_id: RequestId | None = None
+    """
+    the id of the request that is cancelled by this message, to which there will be no answer
+    """
 
     @classmethod
     def parse(cls, line: bytes) -> "_Message":
@@ -60,8 +69,14 @@ class _Message:
             return cls(line)
         if not isinstance(content, dict):
             return cls(line)
-        method, message_id = content.get("method"), content.get("id")
-        return cls(line, method=method if isinstance(method, str) else None, id=message_id if isinstance(message_id, RequestId) else None)
+        method, message_id, params = content.get("method"), content.get("id"), content.get("params")
+        cancelled_id = params.get("requestId") if method == "notifications/cancelled" and isinstance(params, dict) else None
+        return cls(
+            line,
+            method=method if isinstance(method, str) else None,
+            id=message_id if isinstance(message_id, RequestId) else None,
+            cancelled_id=cancelled_id if isinstance(cancelled_id, RequestId) else None,
+        )
 
     def get_request_id(self) -> RequestId | None:
         """
@@ -130,6 +145,8 @@ class _ServerLink:
                 return False
             if request_id is not None:
                 self._pending.add(request_id)
+            if message.cancelled_id is not None:
+                self._pending.discard(message.cancelled_id)
 
         # send outside the lock, which is needed for processing the answers that are coming in at the same time.
         # A failure is also noticed by the thread that reads from the connection, which then answers the request.
@@ -257,7 +274,7 @@ def main() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     arguments = RelayArguments(**json.loads(sys.argv[1]))
-    instance = SharedInstance(arguments.socket_path, arguments.server_command)
+    instance = SharedInstance(arguments.socket_path, arguments.server_command, arguments.server_dir)
     try:
         exit_code = StdioRelay(instance, sys.stdin.buffer, sys.stdout.buffer).run()
     except SharedServerStartError as e:

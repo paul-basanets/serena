@@ -1,12 +1,12 @@
 import json
-import os
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from serena.config.serena_config import SerenaConfig
+from serena.config.serena_config import AgentInterface, ModeSelectionDefinition, ModeSelectionDefinitionWithAddedModes, SerenaConfig
 from serena.config.serena_paths import SerenaPaths
 from serena.shared_mode.launcher import InstalledBuild, SharedInstanceKey, SharedModeLauncher
 
@@ -26,26 +26,26 @@ def test_build_from_git_is_identified_by_commit() -> None:
     assert build.get_id() != build_from_git("abd", "1.0", "/install1").get_id()
 
 
-def test_build_from_a_checkout_changes_with_its_files(tmp_path: Path) -> None:
-    source_file = tmp_path / "package" / "module.py"
-    compiled_file = tmp_path / "package" / "__pycache__" / "module.pyc"
-    for file in (source_file, compiled_file):
-        file.parent.mkdir(exist_ok=True)
-        file.touch()
-    build = InstalledBuild("1.0", json.dumps({"url": "file:///checkout", "dir_info": {"editable": True}}), [tmp_path / "package"])
-    original_id = build.get_id()
-    later = source_file.stat().st_mtime + 10
+@pytest.mark.parametrize(
+    "direct_url",
+    [
+        pytest.param(None, id="package index"),
+        pytest.param({"url": "file:///serena.whl", "archive_info": {}}, id="archive"),
+        pytest.param({"url": "file:///checkout", "dir_info": {"editable": True}}, id="checkout"),
+    ],
+)
+def test_other_builds_are_identified_by_their_files(tmp_path: Path, direct_url: dict[str, Any] | None) -> None:
+    def install(name: str, code: str) -> InstalledBuild:
+        package_dir = tmp_path / name / "package"
+        (package_dir / "__pycache__").mkdir(parents=True)
+        (package_dir / "module.py").write_text(code)
+        (package_dir / "__pycache__" / "module.pyc").write_text(f"compiled in {name}")
+        return InstalledBuild("1.0", None if direct_url is None else json.dumps(direct_url), [package_dir])
 
-    os.utime(compiled_file, (later, later))
-    assert build.get_id() == original_id
+    build = install("a", "x = 1")
 
-    os.utime(source_file, (later, later))
-    assert build.get_id() != original_id
-
-
-def test_released_build_is_identified_by_version(tmp_path: Path) -> None:
-    assert InstalledBuild("1.0", None, []).get_id() == InstalledBuild("1.0", None, [tmp_path]).get_id()
-    assert InstalledBuild("1.0", None, []).get_id() != InstalledBuild("1.1", None, []).get_id()
+    assert build.get_id() == install("b", "x = 1").get_id()
+    assert build.get_id() != install("c", "x = 2").get_id()
 
 
 class Setup:
@@ -116,6 +116,9 @@ def test_key_is_stable(setup: Setup) -> None:
     setup.replace_in_config("projects:\n", "projects:\n- /some/other/project\n")
     assert setup.get_digest() == digest
 
+    setup.add_file("modes", ".DS_Store")
+    assert setup.get_digest() == digest
+
 
 def _change_root(setup: Setup) -> None:
     setup.root = setup.root.rename(setup.root.with_name("project2"))
@@ -145,13 +148,23 @@ def test_key_changes_with(setup: Setup, change: Callable[[Setup], object]) -> No
     assert setup.get_digest() != digest
 
 
-def get_obstacle(project: object, context: str = "claude-code", start_options: Sequence[str] = ()) -> str | None:
-    return SharedModeLauncher(None if project is None else str(project), context, start_options).get_obstacle()
+def get_obstacle(
+    project: object,
+    context: str = "claude-code",
+    mode_selection: ModeSelectionDefinition | None = None,
+    agent_interface: AgentInterface | None = None,
+) -> str | None:
+    return SharedModeLauncher(None if project is None else str(project), context, mode_selection, agent_interface, []).get_obstacle()
+
+
+QUERY_MODE = ModeSelectionDefinitionWithAddedModes(added_modes=["query-projects"])
+EXT_MODE = ModeSelectionDefinitionWithAddedModes(added_modes=["ext-readonly"])
 
 
 def test_existing_project_can_be_shared(setup: Setup) -> None:
     assert get_obstacle(setup.root) is None
     assert get_obstacle("test") is None  # the project's name, which is known by now
+    assert get_obstacle(setup.root, mode_selection=EXT_MODE) is None  # it only concerns the REPL
 
 
 def _get_obstacle_with_invalid_project_file(setup: Setup, _: pytest.MonkeyPatch) -> str | None:
@@ -183,6 +196,12 @@ def _get_obstacle_with_unusable_sockets_dir(setup: Setup, _: pytest.MonkeyPatch)
         pytest.param(lambda s, _: get_obstacle("unknown"), "unknown", id="unknown project name"),
         pytest.param(_get_obstacle_with_invalid_project_file, "", id="invalid project.yml"),
         pytest.param(lambda s, _: get_obstacle(s.root, context="codex"), "codex", id="context"),
+        pytest.param(lambda s, _: get_obstacle(s.root, mode_selection=QUERY_MODE), "other projects", id="mode for other projects"),
+        pytest.param(
+            lambda s, _: get_obstacle(s.root, mode_selection=EXT_MODE, agent_interface=AgentInterface.REPL),
+            "other projects",
+            id="REPL mode for other projects",
+        ),
         pytest.param(_get_obstacle_on_windows, "Windows", id="Windows"),
         pytest.param(_get_obstacle_with_long_home_path, "too long", id="long home path"),
         pytest.param(_get_obstacle_with_unusable_sockets_dir, "shared", id="unusable folder for the sockets"),

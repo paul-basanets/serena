@@ -546,6 +546,14 @@ class ApiScope:
         """
         self._editing_excluded = True
 
+    def is_optional_facade_included(self, facade_name: str) -> bool:
+        """
+        :param facade_name: the name of a facade that is disabled by default
+        :return: whether the facade or any of its methods has been included
+        """
+        facade_scope = self._get_facade_scope(facade_name)
+        return facade_scope.is_facade_included(is_facade_optional=True) or bool(facade_scope.method_inclusions)
+
     def is_method_enabled(self, facade_name: str, method_info: FacadeMethodInfo, is_facade_optional: bool) -> bool:
         """
         :param facade_name: the name of the facade
