@@ -3,14 +3,15 @@
 import hashlib
 import json
 import logging
+import os
 import re
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, Self
 
 from bs4 import BeautifulSoup
-from joblib import Parallel, delayed
 from sensai.util.string import ToStringMixin
 
 from serena.util.file_proxy import FileCollection, FileProxy
@@ -360,11 +361,10 @@ def search_files(
             log.debug(f"Error processing {relative_path}: {e}")
             return {"path": relative_path, "results": [], "error": str(e)}
 
-    # Execute in parallel using joblib
-    results = Parallel(
-        n_jobs=-1,
-        backend="threading",
-    )(delayed(process_single_file)(file_proxy) for file_proxy in file_collection)
+    # process the files in parallel
+    # (not using multiprocessing, not even its thread pool, because its helper process imports modules from the current directory)
+    with ThreadPoolExecutor(max_workers=os.cpu_count()) as executor:
+        results = list(executor.map(process_single_file, file_collection))
 
     # Collect results and errors
     matches = []
