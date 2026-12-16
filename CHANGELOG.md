@@ -142,6 +142,11 @@ Status of the `main` branch. Changes prior to the next official version change w
   - Fix: finding TypeScript references in Svelte projects no longer breaks import diagnostics (#2316)
   - Fix: with `ruby` (ruby-lsp), `.erb` templates were opened as plain Ruby, so HTML `class=` attributes became
     nested classes and a large template made all subsequent symbol requests hang until the tool timeout
+  - Angular: reduce memory usage and the latency of the first cross-file query
+    - The first cross-file query no longer waits a fixed 5s if ngserver has reported the project load as finished
+    - The companion TypeScript server no longer runs a separate syntax server, which held a second copy of every
+      opened file. In return, the first `.ts` symbol overview of a session waits for the project load
+    - Fix: automatic type acquisition was still enabled in the companion TypeScript server
 
 * CLI:
   - health-check: Remove the "find references" step, as it is not universally supported by language servers (#2253)

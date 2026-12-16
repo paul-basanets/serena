@@ -18,14 +18,18 @@ import logging
 import os
 import sys
 import time
+from pathlib import Path
 
+import psutil
 import pytest
 
+from serena.util.text_utils import find_text_coordinates
 from solidlsp import SolidLanguageServer
 from solidlsp.language_servers.angular_language_server import AngularLanguageServer
 from solidlsp.ls_config import LanguageServerId
 from solidlsp.ls_exceptions import SolidLSPException
-from test.conftest import _create_ls
+from test.conftest import _create_ls, start_ls_context
+from test.solidlsp.conftest import read_repo_file
 
 pytestmark = pytest.mark.angular
 
@@ -397,6 +401,46 @@ class TestAngularProjectWarmUp:
         assert not any("Timeout waiting for ngserver project load" in m for m in messages), (
             f"Startup fell back to the timeout path; log was: {messages}"
         )
+
+    def test_first_cross_file_query_is_not_delayed_after_project_load(self) -> None:
+        """Since startup has awaited the project load, the first query must not additionally wait out a fixed delay (5s)."""
+        with start_ls_context(LanguageServerId.ANGULAR) as ls:
+            coords = find_text_coordinates(read_repo_file(ls, TEMPLATE_FILE), r"(greeting)\(\)")
+            assert coords is not None, "Could not locate the greeting() call in the template"
+            start_time = time.perf_counter()
+            definitions = ls.request_definition(TEMPLATE_FILE, coords.line, coords.col + 1)
+            elapsed = time.perf_counter() - start_time
+
+        assert any(d["relativePath"] == TS_FILE for d in definitions), f"Expected a definition in {TS_FILE}, got: {definitions}"
+        assert elapsed < 4.0, f"First cross-file query took {elapsed:.1f}s"
+
+
+class TestAngularCompanionProcesses:
+    """The TypeScript companion must not run processes that Serena does not need, as each one costs considerable memory."""
+
+    def test_typescript_companion_runs_a_single_tsserver(self) -> None:
+        parent = psutil.Process(os.getpid())
+        existing_pids = {child.pid for child in parent.children(recursive=True)}
+
+        with start_ls_context(LanguageServerId.ANGULAR) as ls:
+            assert ls.request_document_symbols(TS_FILE).root_symbols
+
+            tsservers, typings_installers = [], []
+            for child in parent.children(recursive=True):
+                if child.pid in existing_pids:
+                    continue
+                try:
+                    command = child.cmdline()
+                except psutil.NoSuchProcess:
+                    continue
+                filenames = {Path(arg).name for arg in command}
+                if "tsserver.js" in filenames:
+                    tsservers.append(command)
+                if "typingsInstaller.js" in filenames:
+                    typings_installers.append(command)
+
+        assert len(tsservers) == 1, tsservers
+        assert not typings_installers, typings_installers
 
 
 class TestAngularReferencesCompanionFailure:
