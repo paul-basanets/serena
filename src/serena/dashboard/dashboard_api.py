@@ -958,7 +958,8 @@ class SerenaDashboardAPI:
         # ty cannot model reassigning a third-party module's function attribute (it rejects any
         # replacement, even one with an identical signature), so the monkeypatch is suppressed here
         cli.show_server_banner = lambda *args, **kwargs: None  # ty: ignore[invalid-assignment]
-        self._app.run(host=self._host, port=port, debug=False, use_reloader=False, threaded=True)
+        # (the project's .env file must not affect this process, nor the processes it starts)
+        self._app.run(host=self._host, port=port, debug=False, load_dotenv=False, use_reloader=False, threaded=True)
         return port
 
     def run_in_thread(self) -> tuple[threading.Thread, int]:

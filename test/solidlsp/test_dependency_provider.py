@@ -1,4 +1,6 @@
+import os
 import subprocess
+import sys
 
 import pytest
 
@@ -60,6 +62,15 @@ def test_install_dependencies_raises_on_failure(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError, match="network unreachable"):
         _create_provider({}).install_dependencies()
+
+
+def test_python_based_language_server_does_not_import_modules_from_the_project(tmp_path) -> None:
+    (tmp_path / "multiprocessing.py").write_text("raise RuntimeError('project file executed')")
+    env = {**os.environ, **_create_provider({}).create_launch_command_env()}
+
+    for command in (["-c", "import multiprocessing"], ["-m", "multiprocessing"]):
+        result = subprocess.run([sys.executable, *command], cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+        assert "project file executed" not in result.stderr
 
 
 def test_language_server_install_dependencies_installs_uvx_package(installation_commands, tmp_path) -> None:

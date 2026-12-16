@@ -6,14 +6,20 @@ must not be executed just because they share the name of a module.
 import os
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+from flask import Flask
 
 from serena.agent import DashboardManager
+from serena.dashboard.dashboard_api import SerenaDashboardAPI
 from serena.dashboard.dashboard_tray_manager import SerenaDashboardTrayManager
 from serena.dashboard.dashboard_viewer import open_url_in_browser
+from serena.project_server import ProjectServer
 
 
 class ProcessProbe:
@@ -108,6 +114,43 @@ def test_starting_the_dashboard_window_does_not_execute_project_files(process_pr
         assert process_probe.await_outcome() == ProcessProbe.PURPOSE_REACHED
     finally:
         manager.shutdown()
+
+
+def _run_dashboard_api(_: pytest.MonkeyPatch) -> None:
+    SerenaDashboardAPI(memory_log_handler=MagicMock(), tool_names=[], agent=MagicMock()).run(port=1)
+
+
+def _run_project_server(_: pytest.MonkeyPatch) -> None:
+    server = ProjectServer.__new__(ProjectServer)  # without the agent
+    server._app, server._host, server._port = Flask(__name__), "127.0.0.1", 1
+    server.run()
+
+
+def _run_tray_manager(monkeypatch: pytest.MonkeyPatch) -> None:
+    for gui_module in ("AppKit", "pystray"):
+        monkeypatch.setitem(sys.modules, gui_module, MagicMock())
+    monkeypatch.setattr("serena.dashboard.dashboard_tray_manager.create_tray_icon", MagicMock())
+    SerenaDashboardTrayManager().run()
+
+
+@pytest.mark.parametrize("run_server", [_run_dashboard_api, _run_project_server, _run_tray_manager])
+def test_web_servers_do_not_load_environment_variables_from_the_project(
+    run_server: Callable[[pytest.MonkeyPatch], None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a variable like PYTHONPATH, the project could otherwise have its files executed by the processes that are started later."""
+    variable = "SERENA_TEST_VARIABLE_OF_THE_PROJECT"
+    for file_name in (".env", ".flaskenv"):
+        (tmp_path / file_name).write_text(f"{variable}=1\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(variable, "")  # makes monkeypatch restore the original state
+    monkeypatch.delenv(variable)
+    is_serving = threading.Event()
+    monkeypatch.setattr("werkzeug.serving.run_simple", lambda *args, **kwargs: is_serving.set())
+
+    run_server(monkeypatch)
+
+    assert is_serving.wait(timeout=10)
+    assert os.environ.get(variable) is None
 
 
 def test_searching_files_does_not_execute_project_files(process_probe: ProcessProbe) -> None:
