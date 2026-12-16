@@ -5,10 +5,12 @@ import json
 import logging
 import os
 import re
+import threading
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass, field
 from enum import StrEnum
+from queue import Empty, SimpleQueue
 from typing import TYPE_CHECKING, Any, Literal, Self
 
 from bs4 import BeautifulSoup
@@ -361,16 +363,32 @@ def search_files(
             log.debug(f"Error processing {relative_path}: {e}")
             return {"path": relative_path, "results": [], "error": str(e)}
 
-    # process the files in parallel
-    # (not using multiprocessing, not even its thread pool, because its helper process imports modules from the current directory)
-    with ThreadPoolExecutor(max_workers=os.cpu_count()) as executor:
-        results = list(executor.map(process_single_file, file_collection))
+    # process the files in parallel, using daemon threads, such that Serena can exit while a search is still running
+    # (ThreadPoolExecutor would prevent this, and the thread pool of multiprocessing starts a helper process, which imports
+    # modules from the current directory)
+    remaining_files: SimpleQueue[tuple[int, FileProxy]] = SimpleQueue()
+    for item in enumerate(file_collection):
+        remaining_files.put(item)
+    results: dict[int, dict[str, Any]] = {}
+
+    def process_remaining_files() -> None:
+        with suppress(Empty):
+            while True:
+                index, file_proxy = remaining_files.get_nowait()
+                results[index] = process_single_file(file_proxy)
+
+    num_threads = min(os.cpu_count() or 1, len(file_collection))
+    threads = [threading.Thread(target=process_remaining_files, name=f"SearchFiles-{i}", daemon=True) for i in range(num_threads)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
 
     # Collect results and errors
     matches = []
     skipped_file_error_tuples = []
 
-    for result in results:
+    for _, result in sorted(results.items()):
         if result["error"]:
             skipped_file_error_tuples.append((result["path"], result["error"]))
         else:
