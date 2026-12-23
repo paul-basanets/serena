@@ -154,7 +154,7 @@ class Tool(Component):
 
     @classmethod
     def set_last_tool_call_client_str(cls, client_str: str | None) -> None:
-        cls._last_tool_call_client_str = client_str
+        Tool._last_tool_call_client_str = client_str
 
     @classmethod
     def get_last_tool_call_client_str(cls) -> str | None:

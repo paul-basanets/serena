@@ -74,6 +74,7 @@ Status of the `main` branch. Changes prior to the next official version change w
   - Fix: `get_symbols_overview` rejected directories with an error that advertised them
     ("File or directory X does not exist in the project"); it now names only files and points to
     `list_dir`
+  - Fix: the dashboard never showed the name of the connected client
 
 * Language Servers:
   - Bump the bundled Pyrefly language server to 1.5.3 from 1.2.0. Renaming a file now also rewrites relative imports

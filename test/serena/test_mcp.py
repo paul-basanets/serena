@@ -383,7 +383,7 @@ def test_client_metadata_from_mcp_call(
     with caplog.at_level(logging.INFO, logger="serena.tools.tools_base"):
         result = asyncio.run(make_tool(client_metadata_tool).run({"text": "unchanged"}, context))
     assert result == "unchanged"
-    assert client_metadata_tool.get_last_tool_call_client_str() == expected
+    assert Tool.get_last_tool_call_client_str() == expected
     assert not any("Failed to get client info" in record.message for record in caplog.records)
 
 
